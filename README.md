@@ -71,7 +71,7 @@ tarpit: 412 connections skipped, last 192.168.65.1 (private/reserved address)
 Settings come from the environment, not from flags. The binary only answers questions:
 
 ```bash
-endlessh-reporter --version   # endlessh-reporter 2.0.2
+endlessh-reporter --version   # endlessh-reporter 2.1.0
 endlessh-reporter help        # usage and exit codes
 endlessh-reporter status      # what this shell resolves, without binding a port or calling the api
 endlessh-reporter --healthcheck  # exit 0 if the configured port is listening, 1 if not
