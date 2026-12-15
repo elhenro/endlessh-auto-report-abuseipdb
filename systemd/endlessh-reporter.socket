@@ -1,6 +1,6 @@
 [Unit]
 Description=Port of the SSH tarpit, held by systemd so the service needs no capabilities
-Documentation=https://github.com/elhenro/endlessh-auto-report-abuseipdb
+Documentation=https://github.com/elhenro/ssh-tarpit-reporter
 # stopping the service has to free the port, as it did before this unit existed: anything
 # left listening starts the service again on the next visitor
 PartOf=endlessh-reporter.service

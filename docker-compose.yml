@@ -2,7 +2,7 @@
 # through COMPOSE_FILE in .env; the installer does that on a fresh install
 services:
   endlessh:
-    image: ghcr.io/elhenro/endlessh-auto-report-abuseipdb:latest
+    image: ghcr.io/elhenro/ssh-tarpit-reporter:latest
     build: .
     container_name: endlessh-reporter
     restart: unless-stopped

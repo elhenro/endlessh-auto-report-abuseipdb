@@ -7,7 +7,7 @@ SOCKET=/etc/systemd/system/endlessh-reporter.socket
 
 # a host without rust gets the release binary
 download_binary() {
-  local url=https://github.com/elhenro/endlessh-auto-report-abuseipdb/releases/latest/download
+  local url=https://github.com/elhenro/ssh-tarpit-reporter/releases/latest/download
   local name dir
   name="$BIN_NAME-$(uname -m)"
   ask "no rust toolchain here. download $name from the latest release? (y/n)" y
@@ -33,7 +33,7 @@ verify_attestation() {
     say "gh is not installed: $file matches the checksum, but the build attestation stays unchecked"
     return 0
   fi
-  if ! gh attestation verify "$file" --repo elhenro/endlessh-auto-report-abuseipdb >/dev/null 2>&1; then
+  if ! gh attestation verify "$file" --repo elhenro/ssh-tarpit-reporter >/dev/null 2>&1; then
     say "the release attestation of $(basename "$file") does not verify: not installing it"
     return 1
   fi
