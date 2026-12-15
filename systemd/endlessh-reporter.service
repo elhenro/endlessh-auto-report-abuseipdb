@@ -1,6 +1,6 @@
 [Unit]
 Description=SSH tarpit with optional AbuseIPDB reporting
-Documentation=https://github.com/elhenro/endlessh-auto-report-abuseipdb
+Documentation=https://github.com/elhenro/ssh-tarpit-reporter
 Requires=endlessh-reporter.socket
 After=network-online.target endlessh-reporter.socket
 Wants=network-online.target

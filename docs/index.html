@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ssh-tarpit-reporter — SSH tarpit that reports bots to AbuseIPDB</title>
+  <meta name="description" content="A single-binary SSH tarpit in Rust. Holds bots on port 22 and reports real SSH clients to AbuseIPDB or your own webhook. Docker and systemd ready.">
+  <meta name="author" content="Henry Schober">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://elhenro.github.io/ssh-tarpit-reporter/">
+  <meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11110f" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ssh-tarpit-reporter">
+  <meta property="og:title" content="ssh-tarpit-reporter — Hold the bots. Report the abuse.">
+  <meta property="og:description" content="A single-binary SSH tarpit in Rust that holds bot connections on port 22 and reports real SSH clients to AbuseIPDB or your webhook.">
+  <meta property="og:url" content="https://elhenro.github.io/ssh-tarpit-reporter/">
+  <meta property="og:image" content="https://elhenro.github.io/ssh-tarpit-reporter/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ssh-tarpit-reporter: an SSH tarpit in Rust that reports abusive IPs to AbuseIPDB">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ssh-tarpit-reporter — Hold the bots. Report the abuse.">
+  <meta name="twitter:description" content="A single-binary SSH tarpit in Rust that holds bots on port 22 and reports real SSH clients to AbuseIPDB or your webhook.">
+  <meta name="twitter:image" content="https://elhenro.github.io/ssh-tarpit-reporter/og.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "ssh-tarpit-reporter",
+    "alternateName": "endlessh auto-report to AbuseIPDB",
+    "description": "A small SSH tarpit in Rust: one binary, no endlessh, no bash. It keeps bots busy on port 22 and reports their IPs to AbuseIPDB and/or an HTTPS webhook.",
+    "codeRepository": "https://github.com/elhenro/ssh-tarpit-reporter",
+    "programmingLanguage": "Rust",
+    "runtimePlatform": "Linux",
+    "license": "https://opensource.org/licenses/MIT",
+    "version": "2.1.0",
+    "author": {
+      "@type": "Person",
+      "name": "Henry Schober"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="wordmark" href="./" aria-label="ssh-tarpit-reporter home">
+        <svg class="mark" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12c2.5-5 5.5-5 8 0s5.5 5 8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".25"/>
+        </svg>
+        <span>ssh-tarpit<span class="dim">-reporter</span></span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#config">Config</a>
+        <a class="nav-gh" href="https://github.com/elhenro/ssh-tarpit-reporter" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <p class="eyebrow">SSH tarpit · Rust · MIT</p>
+      <h1>Hold the bots.<br><em>Report the abuse.</em></h1>
+      <p class="lede">
+        A small SSH tarpit in Rust. One static binary, no endlessh, no bash.
+        It keeps scanners stuck on port 22 and reports real SSH clients to
+        <a href="https://www.abuseipdb.com/" rel="noopener">AbuseIPDB</a> or your own HTTPS webhook — at most once every 15 minutes per IP.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="#quickstart">Get started</a>
+        <a class="btn" href="https://github.com/elhenro/ssh-tarpit-reporter" rel="noopener">View source ↗</a>
+      </div>
+      <dl class="stats" aria-label="At a glance">
+        <div><dt>Memory</dt><dd>~4 MiB</dd></div>
+        <div><dt>Dedupe window</dt><dd>15 min</dd></div>
+        <div><dt>Deploy</dt><dd>Docker or systemd</dd></div>
+        <div><dt>License</dt><dd>MIT</dd></div>
+      </dl>
+    </section>
+
+    <section id="features" class="wrap section">
+      <p class="kicker">Why it exists</p>
+      <h2>Small on purpose.</h2>
+      <p class="section-lede">Everything a tarpit needs and nothing a shell would add. Inspired by <a href="https://github.com/skeeto/endlessh" rel="noopener">endlessh</a>.</p>
+
+      <div class="grid">
+        <article class="card">
+          <h3>One static binary</h3>
+          <p>Rust, rustls with bundled roots, distroless image, no capabilities, read-only rootfs. The shipped image idles around 4 MiB of RAM.</p>
+        </article>
+        <article class="card">
+          <h3>Real SSH clients only</h3>
+          <p>Reports fire only when a client opens with <code>SSH-</code>. Port checkers, browsers, and silent probes are held but never reported, so nobody can frame a host.</p>
+        </article>
+        <article class="card">
+          <h3>Two reporting sinks</h3>
+          <p>Send to AbuseIPDB with a free API key, to any HTTPS webhook as JSON, or both. With neither configured it is a plain, quiet tarpit.</p>
+        </article>
+        <article class="card">
+          <h3>Dedupe built in</h3>
+          <p>No IP is reported twice inside the window. IPv6 is deduped per /64, and private, loopback, link-local, CGNAT and reserved ranges are always skipped.</p>
+        </article>
+        <article class="card">
+          <h3>Docker or systemd</h3>
+          <p>An installer checks port 22, tests your key, writes a private <code>.env</code>, and starts the service. On systemd it runs as a dynamic user behind a socket unit.</p>
+        </article>
+        <article class="card">
+          <h3>Auditable by design</h3>
+          <p>Accepted reports go to a rotated audit file; optional daily JSONL event logs record every accept and close. The API key can live in a file or systemd credential, keeping it out of <code>docker inspect</code>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="how" class="wrap section">
+      <p class="kicker">How it works</p>
+      <h2>Stuck, seen, reported.</h2>
+      <ol class="steps">
+        <li>
+          <span class="step-n">01</span>
+          <div>
+            <h3>A connection arrives on port 22</h3>
+            <p>Every client gets a slot and an endless stream of slowly trickling banner lines, tying up the scanner instead of your real <code>sshd</code>.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-n">02</span>
+          <div>
+            <h3>It peeks at the first four bytes</h3>
+            <p>If they are <code>SSH-</code>, the visitor is an SSH-protocol client. Anything else — HTTP, TLS, a silent <code>nc -z</code> — is held, then ignored.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-n">03</span>
+          <div>
+            <h3>AbuseIPDB gets the report</h3>
+            <p>About ten seconds in, a report is sent as category <code>18,22</code> (brute force, SSH) with the client's port and a short comment. A slow API never slows the tarpit.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="quickstart" class="wrap section">
+      <p class="kicker">Quickstart</p>
+      <h2>Running in a minute.</h2>
+      <p class="section-lede">You need Docker, or a systemd host with a Rust toolchain. Have your real SSH server moved to another port before binding 22.</p>
+
+      <div class="code-block">
+        <div class="code-bar"><span>shell</span><span class="dots" aria-hidden="true">● ● ●</span></div>
+        <pre><code><span class="c"># clone and run the installer</span>
+git clone https://github.com/elhenro/ssh-tarpit-reporter.git
+cd ssh-tarpit-reporter
+./install.sh          <span class="c"># --systemd for bare metal, --dry-run to try without a key</span></code></pre>
+      </div>
+
+      <div class="split">
+        <div>
+          <h3>Or use the image</h3>
+          <p>The published image supports <code>amd64</code> and <code>arm64</code>. <code>:latest</code> follows version tags, <code>:edge</code> follows <code>master</code>.</p>
+          <p><code>ghcr.io/elhenro/ssh-tarpit-reporter</code></p>
+        </div>
+        <div>
+          <h3>Check that it works</h3>
+          <p>Connect to the tarpit: it hangs forever with no banner. Every visit logs one line, and reports get their own.</p>
+          <pre class="mini-code"><code>ssh -p 22 localhost
+docker compose logs -f
+tarpit: connect 203.0.113.9 -&gt; reported (quota left: 987)</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="config" class="wrap section">
+      <p class="kicker">Configuration</p>
+      <h2>Environment first.</h2>
+      <p class="section-lede">Settings live in <code>.env</code> for Docker or <code>/etc/endlessh-reporter/env</code> for systemd. A few of the common ones:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>API_TOKEN</code></td><td>—</td><td>AbuseIPDB key; prefer <code>API_TOKEN_FILE</code> or the systemd credential</td></tr>
+            <tr><td><code>WEBHOOK_URL</code></td><td>—</td><td>Also POST each new visitor as JSON over HTTPS</td></tr>
+            <tr><td><code>DRY_RUN</code></td><td><code>0</code></td><td>Log visitors, send nothing — forced on non-22 installs</td></tr>
+            <tr><td><code>ALLOWLIST</code></td><td>—</td><td>IPs or CIDR ranges that are never reported</td></tr>
+            <tr><td><code>DEDUPE_SECONDS</code></td><td><code>900</code></td><td>No repeat report for an IP within this window</td></tr>
+            <tr><td><code>EVENTS_DIR</code></td><td>—</td><td>Write daily JSONL accept/close event logs here</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="more"><a href="https://github.com/elhenro/ssh-tarpit-reporter#configuration" rel="noopener">Full configuration reference ↗</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p><strong>ssh-tarpit-reporter</strong> · MIT License · by Henry Schober</p>
+      <p class="footer-links">
+        <a href="https://github.com/elhenro/ssh-tarpit-reporter" rel="noopener">GitHub</a>
+        <a href="https://github.com/elhenro/ssh-tarpit-reporter/blob/master/SECURITY.md" rel="noopener">Security</a>
+        <a href="https://www.abuseipdb.com/" rel="noopener">AbuseIPDB</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

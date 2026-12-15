@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://elhenro.github.io/ssh-tarpit-reporter/sitemap.xml

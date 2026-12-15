@@ -1,7 +1,7 @@
-# endlessh auto-report to AbuseIPDB
+# ssh-tarpit-reporter
 
-[![ci](https://github.com/elhenro/endlessh-auto-report-abuseipdb/actions/workflows/ci.yml/badge.svg)](https://github.com/elhenro/endlessh-auto-report-abuseipdb/actions/workflows/ci.yml)
-[![image](https://github.com/elhenro/endlessh-auto-report-abuseipdb/actions/workflows/docker.yml/badge.svg)](https://github.com/elhenro/endlessh-auto-report-abuseipdb/actions/workflows/docker.yml)
+[![ci](https://github.com/elhenro/ssh-tarpit-reporter/actions/workflows/ci.yml/badge.svg)](https://github.com/elhenro/ssh-tarpit-reporter/actions/workflows/ci.yml)
+[![image](https://github.com/elhenro/ssh-tarpit-reporter/actions/workflows/docker.yml/badge.svg)](https://github.com/elhenro/ssh-tarpit-reporter/actions/workflows/docker.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A small SSH tarpit in Rust: one binary, no endlessh, no bash. It keeps bots busy on port 22 and reports their IPs to [AbuseIPDB](https://www.abuseipdb.com/) and/or to any HTTPS webhook, at most once per 15 minutes per IP. The idea comes from [endlessh](https://github.com/skeeto/endlessh).
@@ -11,14 +11,14 @@ A small SSH tarpit in Rust: one binary, no endlessh, no bash. It keeps bots busy
 You need Docker, or a systemd host with a Rust toolchain (to build the binary once). Reporting is optional: with a free [AbuseIPDB key](https://www.abuseipdb.com/account/api) (1000 reports/day) it reports there, with `WEBHOOK_URL` it also posts to your endpoint, with neither it is a plain tarpit.
 
 ```bash
-git clone https://github.com/elhenro/endlessh-auto-report-abuseipdb.git
-cd endlessh-auto-report-abuseipdb
+git clone https://github.com/elhenro/ssh-tarpit-reporter.git
+cd ssh-tarpit-reporter
 ./install.sh         # --systemd for a bare-metal service, --dry-run to try without a key
 ```
 
 The installer checks what is on port 22, tests your key, writes a private `.env` and `secrets/api_token`, starts the tarpit and connects to it once. On any port other than 22 it starts with `DRY_RUN=1`, so nothing is reported until you move it there ([why](#what-gets-reported)). It never edits your sshd config.
 
-Image: `ghcr.io/elhenro/endlessh-auto-report-abuseipdb` (amd64, arm64). `:latest` moves with version tags, `:edge` with master. Without the installer: `cp .env.example .env && chmod 600 .env`, edit it, then `docker compose pull && docker compose up -d`. To keep the key out of `docker inspect`, leave `API_TOKEN` empty and add `docker-compose.secrets.yml` to `COMPOSE_FILE` (create `secrets/api_token` with `chmod 644`).
+Image: `ghcr.io/elhenro/ssh-tarpit-reporter` (amd64, arm64). `:latest` moves with version tags, `:edge` with master. Without the installer: `cp .env.example .env && chmod 600 .env`, edit it, then `docker compose pull && docker compose up -d`. To keep the key out of `docker inspect`, leave `API_TOKEN` empty and add `docker-compose.secrets.yml` to `COMPOSE_FILE` (create `secrets/api_token` with `chmod 644`).
 
 ## Upgrading from the bash version
 
