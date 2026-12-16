@@ -166,15 +166,19 @@ fn a_sink_that_failed_is_retried_while_the_settled_one_is_left_alone() {
 }
 
 #[test]
-fn rotating_within_a_v6_64_burns_one_report() {
+fn rotating_within_a_v6_48_burns_one_report() {
     let (base, seen) = mock_api("200 OK", "X-RateLimit-Remaining: 42\r\n", "{}");
     let events = vec![
         accept(T, "2a00:1450::1"),
         accept(T, "2a00:1450::2"),
         accept(T, "2a00:1450::ffff:1"),
-        accept(T, "2a00:1450:0:1::1"), // next /64
+        accept(T, "2a00:1450:0:1::1"), // next /64, same /48
+        accept(T, "2a00:1450:1::1"),   // next /48
     ];
     let lines = run_worker(vec![abuse(&base)], "", events, "v6");
-    assert_eq!(actions(&lines), ["reported", "dedup", "dedup", "reported"]);
+    assert_eq!(
+        actions(&lines),
+        ["reported", "dedup", "dedup", "dedup", "reported"]
+    );
     assert_eq!(seen.lock().unwrap().len(), 2);
 }

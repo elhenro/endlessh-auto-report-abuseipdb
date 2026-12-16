@@ -17,6 +17,7 @@ pub fn is_reserved(ip: IpAddr) -> bool {
                 || o[0] >= 240 // reserved + broadcast
                 || (o[0] == 100 && o[1] & 0xc0 == 64) // cgnat 100.64/10
                 || (o[0] == 192 && o[1] == 0 && o[2] == 0) // ietf protocol assignments
+                || (o[0] == 192 && o[1] == 88 && o[2] == 99) // 6to4 relay anycast
                 || (o[0] == 198 && o[1] & 0xfe == 18) // benchmarking 198.18/15
         }
         IpAddr::V6(a) => {
@@ -26,7 +27,12 @@ pub fn is_reserved(ip: IpAddr) -> bool {
                 || a.is_multicast()
                 || s[0] & 0xffc0 == 0xfe80 // link-local
                 || s[0] & 0xfe00 == 0xfc00 // unique local
+                || s[0] & 0xffc0 == 0xfec0 // site-local
+                || (s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0) // IPv4-compatible ::/96
+                || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0) // discard-only 100::/64
+                || (s[0] == 0x2001 && s[1] & 0xfe00 == 0) // IETF protocol assignments 2001::/23
                 || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+                || s[0] & 0xfff0 == 0x3ff0 // documentation 3fff::/20
         }
     }
 }
@@ -43,6 +49,15 @@ pub fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(a) => IpAddr::V6((u128::from(a) & (u128::MAX << 64)).into()),
         v4 => v4,
+    }
+}
+
+/// the key reports are deduped and quota-limited by: one v4 address, or a whole v6 /48.
+/// a /48 holds 65k /64s, so keying by /64 lets one network burn the whole daily report quota
+pub fn report_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V4(_) => ip.to_canonical(),
+        IpAddr::V6(_) => site(ip),
     }
 }
 
@@ -118,6 +133,7 @@ mod tests {
     fn reserved_ranges() {
         for r in [
             "10.1.1.1",
+            "192.88.99.1",
             "172.16.0.1",
             "172.31.255.1",
             "192.168.1.1",
@@ -133,7 +149,13 @@ mod tests {
             "::1",
             "::",
             "fe80::1",
+            "fec0::1",
             "fd00::1",
+            "100::1",
+            "2001::1",
+            "2001:2::1",
+            "3fff::1",
+            "::10.0.0.1",
             "ff02::1",
             "2001:db8::1",
             "::ffff:10.0.0.1",
@@ -150,6 +172,20 @@ mod tests {
         ] {
             assert!(!is_reserved(ip(p)), "{p} should be public");
         }
+    }
+
+    #[test]
+    fn reporting_keys_v6_by_48_and_v4_by_address() {
+        assert_eq!(
+            report_key(ip("2a00:1450:0:1::9")),
+            report_key(ip("2a00:1450:0:ffff::9"))
+        );
+        assert_ne!(
+            report_key(ip("2a00:1450::9")),
+            report_key(ip("2a00:1450:1::9"))
+        );
+        assert_eq!(report_key(ip("8.8.8.8")), ip("8.8.8.8"));
+        assert_eq!(report_key(ip("::ffff:8.8.8.8")), ip("8.8.8.8"));
     }
 
     #[test]

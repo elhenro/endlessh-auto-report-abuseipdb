@@ -25,6 +25,7 @@ pub struct Config {
     pub events_max_bytes: u64,
     pub reported_max_bytes: u64,
     pub public_port: Option<u16>,
+    pub allow_non_22_reporting: bool,
     pub abuseipdb_url: String,
     pub api_token: Option<String>,
     pub webhook_url: Option<String>,
@@ -51,6 +52,18 @@ fn setting<T: FromStr>(name: &str, flag: Option<T>, default: T) -> Result<T, Str
     flag.map_or_else(|| num(name, default), Ok)
 }
 
+/// header values from env or files must stay one line: ureq writes them verbatim
+fn header_value(name: &str, v: Option<String>) -> Result<Option<String>, String> {
+    if let Some(s) = &v {
+        if s.bytes().any(|b| b.is_ascii_control()) {
+            return Err(format!(
+                "{name} must be a single line without control characters"
+            ));
+        }
+    }
+    Ok(v)
+}
+
 /// a call blocks all reporting while it runs: 0 means no limit, so cap it like HTTP_TIMEOUT
 fn http_timeout() -> Result<u64, String> {
     if var("HTTP_TIMEOUT").is_some() {
@@ -70,16 +83,28 @@ impl Config {
         let abuseipdb_url =
             var("ABUSEIPDB_URL").unwrap_or_else(|| "https://api.abuseipdb.com/api/v2".into());
         check_url("ABUSEIPDB_URL", &abuseipdb_url)?;
-        let webhook_url = var("WEBHOOK_URL");
+        // a dry run sends nothing, so a missing key or url file is no reason to stop
+        let webhook_url = if dry_run {
+            var("WEBHOOK_URL")
+        } else {
+            secret("WEBHOOK_URL", false)?
+        };
         if let Some(u) = &webhook_url {
             check_url("WEBHOOK_URL", u)?;
         }
         let args = EndlesshArgs::parse(&var("ENDLESSH_ARGS").unwrap_or_default())?;
-        // a dry run sends nothing, so a missing key file is no reason to stop
         let api_token = if dry_run {
             None
         } else {
-            secret("API_TOKEN", true)?.filter(|t| t != "replace-me-with-abuseipdb-token")
+            header_value(
+                "API_TOKEN",
+                secret("API_TOKEN", true)?.filter(|t| t != "replace-me-with-abuseipdb-token"),
+            )?
+        };
+        let webhook_auth = if webhook_url.is_some() && !dry_run {
+            header_value("WEBHOOK_AUTH", secret("WEBHOOK_AUTH", false)?)?
+        } else {
+            None
         };
         Ok(Self {
             port: range(
@@ -142,15 +167,12 @@ impl Config {
                 1_000_000,
             )? * 1024
                 * 1024,
-            // compose also allows 127.0.0.1:22 here; only used for a warning, so junk is no error
+            // compose also allows 127.0.0.1:22 here; only used for port safety, so junk is no error
             public_port: var("HOST_PORT").and_then(|v| v.rsplit(':').next()?.parse().ok()),
+            allow_non_22_reporting: flag("ALLOW_NON_22_REPORTING")?,
             abuseipdb_url,
             api_token,
-            webhook_auth: if webhook_url.is_some() && !dry_run {
-                secret("WEBHOOK_AUTH", false)?
-            } else {
-                None
-            },
+            webhook_auth,
             webhook_url,
         })
     }
@@ -159,6 +181,13 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_values_reject_controls() {
+        assert!(header_value("X", Some("Bearer abc".into())).is_ok());
+        assert!(header_value("X", Some("Bearer a\r\nX: y".into())).is_err());
+        assert!(header_value("X", Some("a\0b".into())).is_err());
+    }
 
     #[test]
     fn categories() {
