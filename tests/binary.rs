@@ -27,7 +27,7 @@ fn survives_a_closed_stdout() {
 #[test]
 fn warns_when_reporting_on_a_port_browsers_can_reach() {
     let _serial = serial();
-    let warned = |dry: &str, host_port: Option<&str>| {
+    let warned = |dry: &str, host_port: Option<&str>, allow: Option<&str>| {
         let port = free_port();
         let mut c = command(BIN);
         c.env("TARPIT_PORT", port.to_string())
@@ -36,15 +36,20 @@ fn warns_when_reporting_on_a_port_browsers_can_reach() {
         if let Some(p) = host_port {
             c.env("HOST_PORT", p);
         }
-        Running::start(&mut c)
-            .startup
-            .contains("warning: reporting")
+        if let Some(a) = allow {
+            c.env("ALLOW_NON_22_REPORTING", a);
+        }
+        Running::start(&mut c).startup.clone()
     };
-    assert!(warned("0", None), "bound port is not 22");
-    assert!(warned("0", Some("2222")));
-    assert!(!warned("0", Some("22")), "published on 22");
-    assert!(!warned("0", Some("127.0.0.1:22")));
-    assert!(!warned("1", None), "dry run reports nothing");
+    assert!(
+        warned("0", None, None).contains("reporting disabled"),
+        "bound port is not 22"
+    );
+    assert!(warned("0", Some("2222"), None).contains("reporting disabled"));
+    assert!(warned("0", Some("2222"), Some("1")).contains("ALLOW_NON_22_REPORTING=1"));
+    assert!(!warned("0", Some("22"), None).contains("warning: reporting"));
+    assert!(!warned("0", Some("127.0.0.1:22"), None).contains("warning: reporting"));
+    assert!(!warned("1", None, None).contains("warning: reporting"));
 }
 
 #[test]
@@ -56,6 +61,7 @@ fn a_token_check_that_gets_redirected_is_not_ok() {
         command(BIN)
             .env("TARPIT_PORT", port.to_string())
             .env("DRY_RUN", "0")
+            .env("ALLOW_NON_22_REPORTING", "1")
             .env("API_TOKEN", "tok")
             .env("ABUSEIPDB_URL", base),
     );
@@ -138,6 +144,60 @@ fn version_help_and_status_answer_without_running() {
     assert!(out.contains("allowlist: 2 entries"), "{out}");
     assert!(out.contains("sinks: abuseipdb"), "{out}");
     assert!(out.contains("api token: set"), "{out}");
+}
+
+#[test]
+fn webhook_url_loads_from_file_or_credential_and_rejects_bad_auth() {
+    let _serial = serial();
+    let dir = std::env::temp_dir().join(format!("binary-webhook-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let secret_file = dir.join("hook");
+    std::fs::write(&secret_file, "https://example.com/hook\n").unwrap();
+
+    let status = |env: &[(&str, &str)]| {
+        let mut c = command(BIN);
+        c.arg("status");
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        c.output().unwrap()
+    };
+    let file = status(&[
+        ("DRY_RUN", "0"),
+        ("WEBHOOK_URL_FILE", secret_file.to_str().unwrap()),
+    ]);
+    assert!(file.status.success(), "{file:?}");
+    assert!(
+        String::from_utf8_lossy(&file.stdout).contains("webhook url: set"),
+        "{}",
+        String::from_utf8_lossy(&file.stdout)
+    );
+
+    std::fs::rename(&secret_file, dir.join("webhook_url")).unwrap();
+    let creds = status(&[
+        ("DRY_RUN", "0"),
+        ("CREDENTIALS_DIRECTORY", dir.to_str().unwrap()),
+    ]);
+    assert!(creds.status.success(), "{creds:?}");
+    assert!(
+        String::from_utf8_lossy(&creds.stdout).contains("webhook url: set"),
+        "{}",
+        String::from_utf8_lossy(&creds.stdout)
+    );
+
+    let bad = status(&[
+        ("DRY_RUN", "0"),
+        ("WEBHOOK_URL", "https://example.com/hook"),
+        ("WEBHOOK_AUTH", "Bearer a\r\nX-Injected: y"),
+    ]);
+    assert_eq!(bad.status.code(), Some(78));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("WEBHOOK_AUTH"),
+        "{}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

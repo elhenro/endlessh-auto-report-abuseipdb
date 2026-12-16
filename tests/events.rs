@@ -120,6 +120,27 @@ fn a_prepared_file_name_cannot_redirect_or_hang_the_log() {
 }
 
 #[test]
+fn noisy_events_cannot_crowd_out_reports() {
+    let dir = test_dir("noisy");
+    let ip: IpAddr = "8.8.8.8".parse().unwrap();
+    let mut log = EventLog::open(dir.clone(), 30, 400).unwrap();
+    for _ in 0..100 {
+        log.accept(1, ip, "dedup", None);
+        log.close(1, ip, 1.0, 1);
+    }
+    log.accept(2, ip, "reported", Some(5));
+    let today = dir.join("events-1970-01-01.jsonl");
+    let text = fs::read_to_string(&today).unwrap();
+    assert!(text.contains("\"a\":\"reported\""), "{text}");
+    assert!(
+        text.matches("\"a\":\"dedup\"").count() <= 2,
+        "noisy events used the reserved report budget: {text}"
+    );
+    assert!(fs::metadata(&today).unwrap().len() <= 400);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn stops_at_the_daily_cap_across_restarts_and_resumes_next_day() {
     let dir = test_dir("cap");
     let ip: IpAddr = "8.8.8.8".parse().unwrap();

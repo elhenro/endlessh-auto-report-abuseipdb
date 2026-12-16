@@ -129,6 +129,7 @@ fn print_status(cfg: &Config) {
             "WEBHOOK_URL, WEBHOOK_URL_FILE, or the unit credential"
         )
     );
+    log!("allow non-22 reporting: {}", cfg.allow_non_22_reporting);
     log!("reported file: {}", path(&cfg.reported_file));
     log!("events dir: {}", path(&cfg.events_dir));
     if cfg!(target_os = "linux") {
@@ -159,7 +160,7 @@ fn main() {
         }
         _ => {}
     }
-    let cfg = Config::from_env().unwrap_or_else(|e| fail(78, &e));
+    let mut cfg = Config::from_env().unwrap_or_else(|e| fail(78, &e));
     if arg.as_deref() == Some("--healthcheck") {
         exit(i32::from(!listen::is_listening(cfg.port)));
     }
@@ -169,6 +170,30 @@ fn main() {
     }
     if let Some(other) = arg.as_deref() {
         log!("warning: ignoring unknown argument '{other}', see --help");
+    }
+    let listener = listen::listen(cfg.port, cfg.family)
+        .unwrap_or_else(|e| fail(1, &format!("cannot listen on port {}: {e}", cfg.port)));
+    // full address, so a v4-only fallback shows as 0.0.0.0 instead of [::]
+    let addr = listener.local_addr().ok();
+    let bound = addr.map_or_else(|| cfg.port.to_string(), |a| a.to_string());
+    let bound_port = addr.map(|a| a.port());
+    let public_port = cfg.public_port.or(bound_port);
+    if env::var_os("TARPIT_PORT").is_some() && bound_port.is_some_and(|p| p != cfg.port) {
+        log!(
+            "warning: TARPIT_PORT={} is not in effect, the socket passed in is on {bound}: re-run the installer to move it",
+            cfg.port
+        );
+    }
+    let reporting_requested =
+        !cfg.dry_run && (cfg.api_token.is_some() || cfg.webhook_url.is_some());
+    if reporting_requested && public_port != Some(22) && !cfg.allow_non_22_reporting {
+        let port = public_port.map_or_else(|| "unknown".into(), |p| p.to_string());
+        log!(
+            "warning: reporting disabled on port {port}. browsers refuse port 22, but a web page \
+             using dns rebinding can make them connect with SSH- on other ports and get visitors \
+             reported. set ALLOW_NON_22_REPORTING=1 to override"
+        );
+        cfg.dry_run = true;
     }
     let sinks = build_sinks(&cfg).unwrap_or_else(|e| fail(78, &e));
     let names: Vec<_> = sinks.iter().map(|s| s.name()).collect();
@@ -188,24 +213,11 @@ fn main() {
             }
         }
     });
-
-    let listener = listen::listen(cfg.port, cfg.family)
-        .unwrap_or_else(|e| fail(1, &format!("cannot listen on port {}: {e}", cfg.port)));
-    // full address, so a v4-only fallback shows as 0.0.0.0 instead of [::]
-    let addr = listener.local_addr().ok();
-    let bound = addr.map_or_else(|| cfg.port.to_string(), |a| a.to_string());
-    let bound_port = addr.map(|a| a.port());
-    if !names.is_empty() && cfg.public_port.or(bound_port).is_some_and(|p| p != 22) {
+    if !names.is_empty() && public_port != Some(22) {
+        let port = public_port.map_or_else(|| "unknown".into(), |p| p.to_string());
         log!(
-            "warning: reporting visitors on a port other than 22. browsers refuse to connect to 22 \
-             but not here, and a web page using dns rebinding can make them open with SSH- and get \
-             their users reported. set DRY_RUN=1 until the tarpit is on 22"
-        );
-    }
-    if env::var_os("TARPIT_PORT").is_some() && bound_port.is_some_and(|p| p != cfg.port) {
-        log!(
-            "warning: TARPIT_PORT={} is not in effect, the socket passed in is on {bound}: re-run the installer to move it",
-            cfg.port
+            "warning: ALLOW_NON_22_REPORTING=1: reporting visitors on port {port}. a web page using \
+             dns rebinding can make browsers connect with SSH- there and get their users reported"
         );
     }
     if cfg.report_all && !names.is_empty() {

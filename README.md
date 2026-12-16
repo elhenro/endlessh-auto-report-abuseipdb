@@ -30,7 +30,7 @@ Old settings, flags, exit codes and `tarpitReporter.sh` all still work. What dif
 |---|---|---|---|
 | who gets reported | every TCP connection | only clients that open with `SSH-` ([why](#what-gets-reported)) | `REPORT_ALL_CONNECTIONS=1` |
 | clients per source | no limit | `TARPIT_MAX_PER_IP`, 8x per /24, half the slots for private addresses | raise `TARPIT_MAX_PER_IP` |
-| IPv6 repeats | per address | per /64 | none |
+| IPv6 repeats | per address | per /48 | none |
 | systemd: changing `TARPIT_PORT` | `systemctl restart` | re-run the installer (a socket unit holds the port) | none |
 | fresh install off port 22 | reports | `DRY_RUN=1` | `DRY_RUN=0 ./install.sh` |
 | image internals | shell and tools | none; read the file with `docker run --rm -v <project>_reported:/data debian:stable-slim cat /data/reportedIps.txt` | pin `:1.0.0` |
@@ -102,12 +102,13 @@ docker compose run --rm endlessh /usr/local/bin/endlessh-reporter status
 | variable | default | meaning |
 |---|---|---|
 | `API_TOKEN` | | AbuseIPDB key; prefer `API_TOKEN_FILE` (or the systemd credential), since `docker inspect` shows the environment |
-| `WEBHOOK_URL` | | also `POST` `{"event":"accept","t":..,"ip":"..","port":..}` per new visitor; `https://` only (`http://` for localhost) |
+| `WEBHOOK_URL` | | also `POST` `{"event":"accept","t":..,"ip":"..","port":..}` per new visitor; `https://` only (`http://` for localhost); `WEBHOOK_URL_FILE` or the unit credential works too |
 | `WEBHOOK_AUTH` | | full `Authorization` header value, e.g. `Bearer abc` (`WEBHOOK_AUTH_FILE` too) |
 | `DRY_RUN` | `0` | `1` logs visitors, sends nothing |
+| `ALLOW_NON_22_REPORTING` | `0` | `1` allows reporting on a port other than 22; otherwise the binary disables reporting there (DNS-rebinding risk) |
 | `REPORT_ALL_CONNECTIONS` | `0` | `1` reports every connection, not only `SSH-` clients |
 | `ALLOWLIST` | | comma separated IPs or CIDR ranges never reported, e.g. your own |
-| `HOST_PORT` / `TARPIT_PORT` | `22` / `2222` | docker host port / systemd port the tarpit binds. Other than 22 logs a warning, and the installer uses `DRY_RUN=1` |
+| `HOST_PORT` / `TARPIT_PORT` | `22` / `2222` | docker host port / systemd port the tarpit binds. Other than 22 disables reporting unless `ALLOW_NON_22_REPORTING=1`; the installer uses `DRY_RUN=1` |
 | `ENDLESSH_ARGS` | | endlessh flags for old configs: `-4`, `-6`, `-d`, `-l`, `-m`, `-p`; they win over these variables |
 | `TARPIT_DELAY_MS` | `10000` | delay between banner lines |
 | `TARPIT_MAX_CLIENTS` | `4096` | stuck clients at once; one fd each, so past 8000 raise `LimitNOFILE` / `ulimits` too |
@@ -120,15 +121,15 @@ docker compose run --rm endlessh /usr/local/bin/endlessh-reporter status
 | `REPORTED_MAX_MB` | `10` | rotate the audit file past this size: it becomes `reportedIps.txt.old` and appending starts over (10 MB ≈ 370k lines, about two years at this host's rate) |
 | `EVENTS_DIR` | systemd `/var/lib/endlessh-reporter/events` | write the [event log](#event-log) here; empty turns it off |
 | `EVENTS_RETENTION_DAYS` | `30` | delete older event files |
-| `EVENTS_MAX_DAILY_MB` | `100` | stop writing events for the UTC day past this size |
+| `EVENTS_MAX_DAILY_MB` | `100` | stop writing events for the UTC day past this size; noisy dedup/notssh/close/paused/failed events may use only a quarter, so reports are not crowded out |
 
 ## What gets reported
 
-A connection is reported (once per 15 minutes per IP, per /64 for IPv6) if its first bytes are `SSH-`, about 10 seconds after it connects. The payload keeps the bash version's categories, `18,22` (brute force, SSH), and its wording: the comment is `SSH login attempts: client from port <port> held in the tarpit`. It says tarpit, not endlessh, because 2.x contains no endlessh, and it does not quote endlessh's old `ACCEPT host=...` log line. What it records is what this program saw: an SSH-protocol client held on purpose.
+A connection is reported (once per 15 minutes per IP, per /48 for IPv6) if its first bytes are `SSH-`, about 10 seconds after it connects. The payload keeps the bash version's categories, `18,22` (brute force, SSH), and its wording: the comment is `SSH login attempts: client from port <port> held in the tarpit`. It says tarpit, not endlessh, because 2.x contains no endlessh, and it does not quote endlessh's old `ACCEPT host=...` log line. What it records is what this program saw: an SSH-protocol client held on purpose.
 
 **Not reported, because it could be anybody:** a connection that opens with anything else (HTTP, TLS), says nothing within 10 seconds, or closes silently (`nc -z`, port checkers). Otherwise a web page or link preview bot could be pointed at any host and whoever runs it would get reported. The tarpit still holds them, it just stays quiet. It peeks at the first 4 bytes and compares them with `SSH-`; they stay unread in the kernel. OpenSSH, libssh, libssh2 and paramiko speak first; nmap's `ssh-hostkey` does not and is skipped.
 
-Port 22 still matters: browsers refuse it, and on other ports a cross-site `fetch` sends `OPTIONS` before it could send `SSH-`. DNS rebinding is the exception, which is why the installer uses `DRY_RUN=1` on other ports and the binary warns if you report there.
+Port 22 still matters: browsers refuse it, and on other ports a cross-site `fetch` sends `OPTIONS` before it could send `SSH-`. DNS rebinding is the exception, which is why the installer uses `DRY_RUN=1` on other ports and the binary disables reporting there unless `ALLOW_NON_22_REPORTING=1` is set.
 
 Private, loopback, link-local, CGNAT, multicast and reserved addresses are skipped. A 429 for the daily quota pauses reporting until it resets; a 429 for a repeat settles that IP only; a rejected key pauses for an hour, other API failures for 30 seconds. API calls run on their own thread, so a slow API never slows the tarpit.
 
@@ -141,7 +142,7 @@ With `EVENTS_DIR` set, every visit also goes to `events-YYYY-MM-DD.jsonl` (UTC d
 {"t":1760000812,"e":"close","ip":"203.0.113.7","s":812.345,"b":4096}
 ```
 
-`e` is `accept` or `close`; `a` is `reported`, `delivered`, `dedup`, `dry`, `paused`, `failed`, `rejected` or `notssh`; `q` is the quota left; `s` and `b` are seconds kept and bytes sent. Private, loopback and allowlisted addresses are never written, and a prepared file name (symlink, hard link, fifo, other owner) is refused. systemd writes them under `/var/lib/private` (`0700`), so a dashboard needs root or a bind mount; for docker set `EVENTS_DIR=/data/events`. Past `EVENTS_MAX_DAILY_MB` events stop for the day, so a loop cannot fill the disk.
+`e` is `accept` or `close`; `a` is `reported`, `delivered`, `dedup`, `dry`, `paused`, `failed`, `rejected` or `notssh`; `q` is the quota left; `s` and `b` are seconds kept and bytes sent. Private, loopback and allowlisted addresses are never written, and a prepared file name (symlink, hard link, fifo, other owner) is refused. systemd writes them under `/var/lib/private` (`0700`), so a dashboard needs root or a bind mount; for docker set `EVENTS_DIR=/data/events`. Past `EVENTS_MAX_DAILY_MB` events stop for the day, so a loop cannot fill the disk. Noisy events (`dedup`, `notssh`, `dry`, `paused`, `failed`, `rejected`, and `close`) use at most a quarter of that budget, so a flood cannot crowd out `reported`/`delivered` events.
 
 ## Troubleshooting
 

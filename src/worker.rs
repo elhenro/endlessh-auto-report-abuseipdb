@@ -3,7 +3,7 @@
 
 use crate::{
     events::EventLog,
-    ip::{is_reserved, network, AllowList},
+    ip::{is_reserved, report_key, AllowList},
     reported::ReportedFile,
     sinks::{Outcome, Sink, Visit},
     tarpit::{now_unix, Event},
@@ -32,11 +32,11 @@ impl Sink for Dry {
 /// one sink with its own memory: another sink being paused or down must not make this one repeat or skip visits
 struct Tracked {
     sink: Box<dyn Sink>,
-    seen: HashMap<IpAddr, Instant>, // by network: rotating within a v6 /64 must not burn quota
+    seen: HashMap<IpAddr, Instant>, // by report key: one v4 address, or a whole v6 /48
     last_prune: Instant,
 }
 
-/// a v6 flood can leave a key per /64 in the dedupe window: past this, the map is thinned at once
+/// a v6 flood can leave a key per /48 in the dedupe window: past this, the map is thinned at once
 /// instead of waiting for the 60s prune, so the memory limit holds. dropping a key only means a
 /// repeat gets sent again, and the api answers a repeat without spending quota
 const SEEN_CAP: usize = 250_000;
@@ -53,7 +53,7 @@ fn prune_seen(seen: &mut HashMap<IpAddr, Instant>, dedupe: Duration, cap: usize)
 impl Tracked {
     /// None: this network went through here within the dedupe window
     fn visit(&mut self, v: &Visit, dedupe: Duration) -> Option<Outcome> {
-        let net = network(v.ip);
+        let net = report_key(v.ip);
         if self.seen.get(&net).is_some_and(|s| s.elapsed() < dedupe) {
             return None;
         }
@@ -83,6 +83,7 @@ pub struct Worker {
     reported: Option<ReportedFile>,
     skipped: Throttled,
     not_ssh: Throttled,
+    unreported: Throttled,
 }
 
 impl Worker {
@@ -112,6 +113,7 @@ impl Worker {
             reported: None,
             skipped: Throttled::default(),
             not_ssh: Throttled::default(),
+            unreported: Throttled::default(),
         }
     }
 
@@ -187,6 +189,15 @@ impl Worker {
                     n => log!("{n} connections skipped, last {ip} ({dedupe})"),
                 });
                 self.record(t, ip, Outcome::Dedup);
+            }
+            Some(primary @ (Outcome::Paused(_) | Outcome::Failed(_))) => {
+                // retries stay per connection, but a paused or failing sink must not log a line per connection
+                let text = primary.describe();
+                self.unreported.hit(|n| match n {
+                    1 => log!("connect {ip} -> {text}"),
+                    n => log!("{n} connections not reported, last {ip} ({text})"),
+                });
+                self.record(t, ip, primary);
             }
             Some(primary) => {
                 // a rejection was logged with the api's reason already

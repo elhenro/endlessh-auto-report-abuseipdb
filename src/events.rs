@@ -39,6 +39,10 @@ fn open_day_file(dir: &Path, path: &Path) -> io::Result<File> {
     Ok(f)
 }
 
+/// noisy per-connection events may only use this fraction of the daily cap, so notssh/dedup/close
+/// and paused/failed lines cannot crowd out the reported/delivered events a dashboard needs
+const NOISY_SHARE: u64 = 4;
+
 pub struct EventLog {
     dir: PathBuf,
     keep_days: i64,
@@ -46,7 +50,9 @@ pub struct EventLog {
     open_day: i64,
     file: Option<File>,
     written: u64,
+    noisy_written: u64,
     capped: bool,
+    noisy_capped: bool,
     warned: bool,
 }
 
@@ -73,16 +79,24 @@ impl EventLog {
             open_day: i64::MIN,
             file: None,
             written: 0,
+            noisy_written: 0,
             capped: false,
+            noisy_capped: false,
             warned: false,
         })
     }
 
+    fn noisy_limit(&self) -> u64 {
+        (self.max_bytes / NOISY_SHARE).max(1)
+    }
+
     pub fn accept(&mut self, t: u64, ip: IpAddr, action: &str, quota: Option<u64>) {
         let q = quota.map(|q| format!(",\"q\":{q}")).unwrap_or_default();
+        let noisy = !matches!(action, "reported" | "delivered");
         self.write(
             t,
             &format!("\"e\":\"accept\",\"ip\":\"{ip}\",\"a\":\"{action}\"{q}"),
+            noisy,
         );
     }
 
@@ -90,17 +104,21 @@ impl EventLog {
         self.write(
             t,
             &format!("\"e\":\"close\",\"ip\":\"{ip}\",\"s\":{secs:.3},\"b\":{bytes}"),
+            true,
         );
     }
 
-    fn write(&mut self, t: u64, members: &str) {
+    fn write(&mut self, t: u64, members: &str, noisy: bool) {
         let day = (t / 86_400) as i64;
         if day != self.open_day {
             self.rotate(day);
         }
-        let Some(f) = self.file.as_mut() else { return };
+        if self.file.is_none() {
+            return;
+        }
         let line = format!("{{\"t\":{t},{members}}}\n");
-        if self.written + line.len() as u64 > self.max_bytes {
+        let len = line.len() as u64;
+        if self.written + len > self.max_bytes {
             if !self.capped {
                 self.capped = true;
                 log!(
@@ -109,7 +127,20 @@ impl EventLog {
             }
             return;
         }
-        self.written += line.len() as u64;
+        if noisy && self.noisy_written > 0 && self.noisy_written + len > self.noisy_limit() {
+            if !self.noisy_capped {
+                self.noisy_capped = true;
+                log!(
+                    "warning: event log hit its noisy-event share, dropping dedup/notssh/close/paused/failed events until the next utc day"
+                );
+            }
+            return;
+        }
+        self.written += len;
+        if noisy {
+            self.noisy_written += len;
+        }
+        let Some(f) = self.file.as_mut() else { return };
         // one write call per line keeps lines whole for a reader tailing the file
         if f.write_all(line.as_bytes()).is_err() && !self.warned {
             self.warned = true;
@@ -134,7 +165,9 @@ impl EventLog {
             .as_ref()
             .and_then(|f| f.metadata().ok())
             .map_or(0, |m| m.len());
+        self.noisy_written = self.written.min(self.noisy_limit());
         self.capped = false;
+        self.noisy_capped = false;
         self.prune(day);
     }
 
